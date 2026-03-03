@@ -1,7 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import readline from "node:readline/promises";
-import { stdin as input, stdout as output } from "node:process";
 import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { FloodWaitError } from "telegram/errors/index.js";
@@ -9,14 +7,19 @@ import { FloodWaitError } from "telegram/errors/index.js";
 const DEFAULT_CHANNEL = "@cherkashindev";
 const DEFAULT_DAYS = 7;
 const DEFAULT_OUTPUT_ROOT = path.resolve(process.cwd(), "exports");
-const SESSION_FILE = path.resolve(process.cwd(), ".telegram-session");
 const ENV_FILE = path.resolve(process.cwd(), ".env");
+const LATEST_RUN_FILE = "latest-run.txt";
 
 function parseArgs(argv) {
+  const envChannel = process.env.TG_CHANNEL;
+  const envDays = process.env.EXPORT_DAYS;
+  const envOutput = process.env.EXPORT_OUTPUT_DIR;
+
+  const parsedEnvDays = Number(envDays);
   const args = {
-    channel: DEFAULT_CHANNEL,
-    days: DEFAULT_DAYS,
-    outputRoot: DEFAULT_OUTPUT_ROOT,
+    channel: envChannel || DEFAULT_CHANNEL,
+    days: Number.isFinite(parsedEnvDays) && parsedEnvDays > 0 ? parsedEnvDays : DEFAULT_DAYS,
+    outputRoot: envOutput ? path.resolve(process.cwd(), envOutput) : DEFAULT_OUTPUT_ROOT,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -72,27 +75,6 @@ async function loadDotEnv() {
   } catch {
     // .env is optional.
   }
-}
-
-async function prompt(question) {
-  const rl = readline.createInterface({ input, output });
-  try {
-    return (await rl.question(question)).trim();
-  } finally {
-    rl.close();
-  }
-}
-
-async function loadSession() {
-  try {
-    return (await fs.readFile(SESSION_FILE, "utf8")).trim();
-  } catch {
-    return "";
-  }
-}
-
-async function saveSession(session) {
-  await fs.writeFile(SESSION_FILE, session, "utf8");
 }
 
 function escapeFilename(name) {
@@ -209,7 +191,21 @@ async function downloadMessageMedia(client, message, mediaDir) {
   if (!info) return [];
 
   const absolutePath = path.join(mediaDir, info.fileName);
-  const result = await withFloodWaitRetry(() => client.downloadMedia(message, {}));
+  let result;
+  try {
+    result = await withFloodWaitRetry(() => client.downloadMedia(message, {}));
+  } catch (error) {
+    return [
+      {
+        type: info.type,
+        fileName: path.basename(absolutePath),
+        path: absolutePath,
+        relativePath: path.join("media", path.basename(absolutePath)),
+        mimeType: info.mimeType,
+        downloadError: error?.message ?? String(error),
+      },
+    ];
+  }
   if (!result) return [];
 
   if (Buffer.isBuffer(result)) {
@@ -229,6 +225,7 @@ async function downloadMessageMedia(client, message, mediaDir) {
       type: info.type,
       fileName: path.basename(absolutePath),
       path: absolutePath,
+      relativePath: path.join("media", path.basename(absolutePath)),
       mimeType: info.mimeType,
     },
   ];
@@ -248,11 +245,31 @@ function formatTimestamp(date = new Date()) {
   ].join("");
 }
 
+async function readPreviousPosts(outputRoot) {
+  const latestPointerPath = path.join(outputRoot, LATEST_RUN_FILE);
+  try {
+    const latestRunName = (await fs.readFile(latestPointerPath, "utf8")).trim();
+    if (!latestRunName) return null;
+    const previousJsonPath = path.join(outputRoot, latestRunName, "posts.json");
+    const raw = await fs.readFile(previousJsonPath, "utf8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed.posts) ? parsed.posts : null;
+  } catch {
+    return null;
+  }
+}
+
+async function updateLatestRun(outputRoot, runName) {
+  const latestPointerPath = path.join(outputRoot, LATEST_RUN_FILE);
+  await fs.writeFile(latestPointerPath, `${runName}\n`, "utf8");
+}
+
 async function main() {
   await loadDotEnv();
   const args = parseArgs(process.argv.slice(2));
   const apiId = Number(getRequiredEnv("TG_API_ID"));
   const apiHash = getRequiredEnv("TG_API_HASH");
+  const stringSession = getRequiredEnv("TG_STRING_SESSION");
   if (!Number.isFinite(apiId)) {
     throw new Error("TG_API_ID must be a number.");
   }
@@ -260,28 +277,24 @@ async function main() {
   const nowMs = Date.now();
   const cutoffMs = nowMs - args.days * 24 * 60 * 60 * 1000;
   const runTag = formatTimestamp(new Date(nowMs));
-  const runDir = path.join(args.outputRoot, `${escapeFilename(args.channel)}-${runTag}`);
+  const runName = `${escapeFilename(args.channel)}-${runTag}`;
+  const runDir = path.join(args.outputRoot, runName);
   const mediaDir = path.join(runDir, "media");
 
   await fs.mkdir(mediaDir, { recursive: true });
+  const previousPosts = await readPreviousPosts(args.outputRoot);
 
-  const existingSession = await loadSession();
-  const session = new StringSession(existingSession);
+  const session = new StringSession(stringSession);
   const client = new TelegramClient(session, apiId, apiHash, {
     connectionRetries: 5,
   });
 
   console.log("Connecting to Telegram...");
-  await client.start({
-    phoneNumber: async () => prompt("Phone number (international format): "),
-    password: async () => prompt("2FA password (if enabled): "),
-    phoneCode: async () => prompt("Code from Telegram: "),
-    onError: (err) => console.error("Auth error:", err?.message ?? err),
-  });
-
-  const serializedSession = client.session.save();
-  await saveSession(serializedSession);
-  console.log(`Session saved to ${SESSION_FILE}`);
+  await client.connect();
+  const authorized = await client.checkAuthorization();
+  if (!authorized) {
+    throw new Error("Unauthorized TG_STRING_SESSION. Regenerate TG_STRING_SESSION and retry.");
+  }
 
   console.log(`Loading channel ${args.channel}...`);
   const entity = await client.getEntity(args.channel);
@@ -325,6 +338,13 @@ async function main() {
     }
   }
 
+  posts.sort((a, b) => {
+    if (a.date === b.date) {
+      return a.id - b.id;
+    }
+    return a.date.localeCompare(b.date);
+  });
+
   const exportPayload = {
     meta: {
       channel: args.channel,
@@ -340,12 +360,22 @@ async function main() {
 
   const jsonPath = path.join(runDir, "posts.json");
   await fs.writeFile(jsonPath, JSON.stringify(exportPayload, null, 2), "utf8");
+  const unchanged = JSON.stringify(previousPosts ?? []) === JSON.stringify(posts);
+  if (unchanged) {
+    await fs.rm(runDir, { recursive: true, force: true });
+  } else {
+    await updateLatestRun(args.outputRoot, runName);
+  }
 
   await client.disconnect();
 
-  console.log("Export complete.");
-  console.log(`JSON: ${jsonPath}`);
-  console.log(`Media dir: ${mediaDir}`);
+  if (unchanged) {
+    console.log("Export complete. No changes versus previous export; skipping output commit.");
+  } else {
+    console.log("Export complete.");
+    console.log(`JSON: ${jsonPath}`);
+    console.log(`Media dir: ${mediaDir}`);
+  }
 }
 
 main().catch((error) => {

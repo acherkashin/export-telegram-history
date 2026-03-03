@@ -16,7 +16,10 @@ One-time Node.js utility to export posts from a Telegram channel (default: `@che
 ## Requirements
 
 - Node.js 18+
-- Telegram `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org)
+- Telegram credentials:
+  - `TG_API_ID`
+  - `TG_API_HASH`
+  - `TG_STRING_SESSION`
 
 ## Setup
 
@@ -24,12 +27,30 @@ One-time Node.js utility to export posts from a Telegram channel (default: `@che
 npm install
 ```
 
-Set environment variables:
+Create `.env` (or set shell env vars):
 
 ```bash
-export TG_API_ID=123456
-export TG_API_HASH=your_api_hash
+TG_API_ID=123456
+TG_API_HASH=your_api_hash
+TG_STRING_SESSION=your_string_session
 ```
+
+### How to obtain `TG_STRING_SESSION` once
+
+Run:
+
+```bash
+npm run generate-session
+```
+
+The command asks for phone number, OTP, and 2FA password (if enabled), then prints the session string.
+
+Store that value in:
+
+- local `.env` as `TG_STRING_SESSION=...`
+- GitHub repository secret `TG_STRING_SESSION`
+
+The exporter itself never performs interactive authentication.
 
 ## Run
 
@@ -39,17 +60,21 @@ Default run (channel `@cherkashindev`, last 7 days):
 npm run export
 ```
 
-Options:
+Optional env vars:
+
+```bash
+TG_CHANNEL=@cherkashindev
+EXPORT_DAYS=7
+EXPORT_OUTPUT_DIR=exports
+```
+
+Optional CLI overrides:
 
 ```bash
 node src/export-channel-posts.js --channel @cherkashindev --days 7 --output ./exports
 ```
 
-On first run, the script will ask for phone, OTP code, and 2FA password (if enabled). It stores a reusable session in:
-
-```text
-.telegram-session
-```
+Authentication is non-interactive in all environments. If `TG_STRING_SESSION` is missing or invalid, the script exits with an error.
 
 ## Output
 
@@ -60,3 +85,28 @@ exports/@cherkashindev-YYYYMMDDTHHMMSSZ/
   posts.json
   media/
 ```
+
+The file `exports/latest-run.txt` points to the latest changed export folder.
+
+## GitHub Actions
+
+Workflow file: `.github/workflows/export-telegram-history.yml`
+
+Required repository secrets:
+
+- `TG_API_ID`
+- `TG_API_HASH`
+- `TG_STRING_SESSION`
+
+Run flow:
+
+- Trigger manually via `workflow_dispatch`.
+- The workflow runs exporter.
+- If `exports/` changed, it commits to the current branch.
+- If nothing changed versus previous export, it skips commit.
+
+## Security
+
+- Treat `TG_API_HASH` and `TG_STRING_SESSION` as secrets.
+- Never commit them to git.
+- Rotate `TG_STRING_SESSION` if leaked or invalidated.

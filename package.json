@@ -5,7 +5,8 @@
   "type": "module",
   "main": "src/export-channel-posts.js",
   "scripts": {
-    "export": "node src/export-channel-posts.js"
+    "export": "node src/export-channel-posts.js",
+    "generate-session": "node src/generate-session.js"
   },
   "engines": {
     "node": ">=18"
