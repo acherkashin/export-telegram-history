@@ -54,10 +54,16 @@ The exporter itself never performs interactive authentication.
 
 ## Run
 
-Default run (channel `@cherkashindev`, last 7 days):
+Last 7 days (default):
 
 ```bash
 npm run export
+```
+
+Full channel history:
+
+```bash
+npm run export:all
 ```
 
 Optional env vars:
@@ -72,9 +78,11 @@ Optional CLI overrides:
 
 ```bash
 node src/export-channel-posts.js --channel @cherkashindev --days 7 --output ./exports
+node src/export-channel-posts.js --all --channel @cherkashindev --output ./exports
 ```
 
 Authentication is non-interactive in all environments. If `TG_STRING_SESSION` is missing or invalid, the script exits with an error.
+In `--all` mode, `--days` is ignored and `meta.cutoff` in `posts.json` is `null`.
 
 ## Output
 
@@ -87,6 +95,7 @@ exports/@cherkashindev-YYYYMMDDTHHMMSSZ/
 ```
 
 The file `exports/latest-run.txt` points to the latest changed export folder.
+Both `export` and `export:all` use the same pointer file, so runs can overwrite each other's latest pointer.
 
 ## GitHub Actions
 

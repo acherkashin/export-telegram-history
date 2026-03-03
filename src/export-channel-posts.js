@@ -20,6 +20,7 @@ function parseArgs(argv) {
     channel: envChannel || DEFAULT_CHANNEL,
     days: Number.isFinite(parsedEnvDays) && parsedEnvDays > 0 ? parsedEnvDays : DEFAULT_DAYS,
     outputRoot: envOutput ? path.resolve(process.cwd(), envOutput) : DEFAULT_OUTPUT_ROOT,
+    all: false,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -39,6 +40,8 @@ function parseArgs(argv) {
     } else if (key === "--output" && value) {
       args.outputRoot = path.resolve(process.cwd(), value);
       i += 1;
+    } else if (key === "--all") {
+      args.all = true;
     }
   }
 
@@ -303,7 +306,7 @@ async function main() {
   }
 
   const nowMs = Date.now();
-  const cutoffMs = nowMs - args.days * 24 * 60 * 60 * 1000;
+  const cutoffMs = args.all ? null : nowMs - args.days * 24 * 60 * 60 * 1000;
   const runTag = formatTimestamp(new Date(nowMs));
   const runName = `${escapeFilename(args.channel)}-${runTag}`;
   const runDir = path.join(args.outputRoot, runName);
@@ -337,7 +340,7 @@ async function main() {
     if (!messageDate) continue;
 
     const dateMs = messageDate.getTime();
-    if (dateMs < cutoffMs) {
+    if (cutoffMs !== null && dateMs < cutoffMs) {
       break;
     }
 
@@ -379,8 +382,8 @@ async function main() {
     meta: {
       channel: args.channel,
       exportedAt: new Date(nowMs).toISOString(),
-      windowHours: args.days * 24,
-      cutoff: new Date(cutoffMs).toISOString(),
+      windowHours: args.all ? null : args.days * 24,
+      cutoff: cutoffMs === null ? null : new Date(cutoffMs).toISOString(),
       scannedMessages: scanned,
       inWindowMessages: withinRangeCount,
       exportedPosts: posts.length,

@@ -1,0 +1,56 @@
+name: Export Telegram History
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run export
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_STRING_SESSION: ${{ secrets.TG_STRING_SESSION }}
+        run: npm run export
+
+      - name: Detect export changes
+        id: changes
+        run: |
+          if [[ -n "$(git status --porcelain -- exports)" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit and push export
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add exports
+          git commit -m "chore(export): telegram history $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push origin "HEAD:${BRANCH_NAME}"
+
+      - name: No changes
+        if: steps.changes.outputs.changed != 'true'
+        run: echo "No export changes detected. Skipping commit."
