@@ -245,6 +245,34 @@ function formatTimestamp(date = new Date()) {
   ].join("");
 }
 
+function normalizeTelegramDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof value === "number") {
+    // GramJS dates are typically unix seconds.
+    return new Date(value * 1000);
+  }
+  if (typeof value === "bigint") {
+    return new Date(Number(value) * 1000);
+  }
+  if (typeof value === "string") {
+    const asNumber = Number(value);
+    if (Number.isFinite(asNumber)) {
+      return new Date(asNumber * 1000);
+    }
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (typeof value === "object" && typeof value.valueOf === "function") {
+    const v = value.valueOf();
+    if (v instanceof Date) return v;
+    if (typeof v === "number" && Number.isFinite(v)) {
+      return new Date(v * 1000);
+    }
+  }
+  return null;
+}
+
 async function readPreviousPosts(outputRoot) {
   const latestPointerPath = path.join(outputRoot, LATEST_RUN_FILE);
   try {
@@ -305,9 +333,10 @@ async function main() {
 
   for await (const message of client.iterMessages(entity, { reverse: false })) {
     scanned += 1;
-    if (!message?.date) continue;
+    const messageDate = normalizeTelegramDate(message?.date);
+    if (!messageDate) continue;
 
-    const dateMs = message.date.getTime();
+    const dateMs = messageDate.getTime();
     if (dateMs < cutoffMs) {
       break;
     }
@@ -320,10 +349,11 @@ async function main() {
     const text = message.message ?? "";
     const reactions = parseReactions(message.reactions);
 
+    const editDate = normalizeTelegramDate(message.editDate);
     posts.push({
       id: message.id,
-      date: message.date.toISOString(),
-      editDate: message.editDate ? message.editDate.toISOString() : null,
+      date: messageDate.toISOString(),
+      editDate: editDate ? editDate.toISOString() : null,
       text,
       views: message.views ?? null,
       forwards: message.forwards ?? null,
