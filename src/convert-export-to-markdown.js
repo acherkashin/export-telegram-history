@@ -215,7 +215,6 @@ function buildFrontmatter(group, payloadMeta, mediaLinks) {
       forwards: computeMaxNumeric(group, "forwards"),
       reactions: aggregateReactions(group),
       media: mediaLinks,
-      sourceExportFolder: payloadMeta?.sourceExportFolder ?? null,
     },
   };
 }
@@ -263,10 +262,11 @@ async function main() {
   for (const group of groupedPosts) {
     const sortedGroup = group.slice().sort(comparePost);
     const mediaLinks = await collectMediaLinks(sortedGroup, sourceDir);
-    const { canonicalId, body, data } = buildFrontmatter(sortedGroup, {
-      ...payload.meta,
-      sourceExportFolder: sourceFolder,
-    }, mediaLinks);
+    const { canonicalId, body, data } = buildFrontmatter(sortedGroup, payload.meta, mediaLinks);
+
+    if (!body.trim() && mediaLinks.length === 0) {
+      continue;
+    }
 
     let fileName = `${canonicalId}.md`;
     let collisionIdx = 2;

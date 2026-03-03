@@ -134,7 +134,8 @@ Frontmatter fields per markdown file:
 - `forwards`
 - `reactions`
 - `media`
-- `sourceExportFolder`
+
+Posts with no text and no valid media are skipped (no empty markdown files are generated).
 
 ## GitHub Actions
 
