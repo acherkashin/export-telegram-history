@@ -66,6 +66,12 @@ Full channel history:
 npm run export:all
 ```
 
+Convert first export folder to Astro markdown:
+
+```bash
+npm run convert:markdown
+```
+
 Optional env vars:
 
 ```bash
@@ -96,6 +102,39 @@ exports/@cherkashindev-YYYYMMDDTHHMMSSZ/
 
 The file `exports/latest-run.txt` points to the latest changed export folder.
 Both `export` and `export:all` use the same pointer file, so runs can overwrite each other's latest pointer.
+
+## Convert to Astro Markdown
+
+Command:
+
+```bash
+npm run convert:markdown
+```
+
+Behavior:
+
+- Reads the first export directory in `exports/` (lexicographic order).
+- Uses `<selected-export-folder>/posts.json` and `<selected-export-folder>/media`.
+- Writes markdown files to `<selected-export-folder>/markdown`.
+- Merges Telegram posts that share the same `groupedId`.
+- Uses canonical file name `<smallest_message_id>.md` for grouped posts.
+- Skips `.bin` media files.
+- Stores image/video links together in one frontmatter field: `media` (max 10 links).
+
+Frontmatter fields per markdown file:
+
+- `title`
+- `publishDate`
+- `updatedDate`
+- `telegramId`
+- `telegramMessageIds`
+- `telegramGroupedId`
+- `channel`
+- `views`
+- `forwards`
+- `reactions`
+- `media`
+- `sourceExportFolder`
 
 ## GitHub Actions
 
