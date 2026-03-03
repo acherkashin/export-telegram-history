@@ -1,0 +1,16 @@
+{
+  "name": "export-telegram-history",
+  "version": "1.0.0",
+  "description": "One-time exporter for Telegram channel posts from last 7 days with media download.",
+  "type": "module",
+  "main": "src/export-channel-posts.js",
+  "scripts": {
+    "export": "node src/export-channel-posts.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "telegram": "^2.22.2"
+  }
+}
