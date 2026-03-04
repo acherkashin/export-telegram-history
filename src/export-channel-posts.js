@@ -8,7 +8,6 @@ const DEFAULT_CHANNEL = "@cherkashindev";
 const DEFAULT_DAYS = 7;
 const DEFAULT_OUTPUT_ROOT = path.resolve(process.cwd(), "exports");
 const ENV_FILE = path.resolve(process.cwd(), ".env");
-const LATEST_RUN_FILE = "latest-run.txt";
 
 function parseArgs(argv) {
   const envChannel = process.env.TG_CHANNEL;
@@ -234,20 +233,6 @@ async function downloadMessageMedia(client, message, mediaDir) {
   ];
 }
 
-function formatTimestamp(date = new Date()) {
-  const p = (n) => String(n).padStart(2, "0");
-  return [
-    date.getUTCFullYear(),
-    p(date.getUTCMonth() + 1),
-    p(date.getUTCDate()),
-    "T",
-    p(date.getUTCHours()),
-    p(date.getUTCMinutes()),
-    p(date.getUTCSeconds()),
-    "Z",
-  ].join("");
-}
-
 function normalizeTelegramDate(value) {
   if (!value) return null;
   if (value instanceof Date) return value;
@@ -277,22 +262,14 @@ function normalizeTelegramDate(value) {
 }
 
 async function readPreviousPosts(outputRoot) {
-  const latestPointerPath = path.join(outputRoot, LATEST_RUN_FILE);
   try {
-    const latestRunName = (await fs.readFile(latestPointerPath, "utf8")).trim();
-    if (!latestRunName) return null;
-    const previousJsonPath = path.join(outputRoot, latestRunName, "posts.json");
+    const previousJsonPath = path.join(outputRoot, "posts.json");
     const raw = await fs.readFile(previousJsonPath, "utf8");
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed.posts) ? parsed.posts : null;
   } catch {
     return null;
   }
-}
-
-async function updateLatestRun(outputRoot, runName) {
-  const latestPointerPath = path.join(outputRoot, LATEST_RUN_FILE);
-  await fs.writeFile(latestPointerPath, `${runName}\n`, "utf8");
 }
 
 async function main() {
@@ -307,13 +284,15 @@ async function main() {
 
   const nowMs = Date.now();
   const cutoffMs = args.all ? null : nowMs - args.days * 24 * 60 * 60 * 1000;
-  const runTag = formatTimestamp(new Date(nowMs));
-  const runName = `${escapeFilename(args.channel)}-${runTag}`;
-  const runDir = path.join(args.outputRoot, runName);
-  const mediaDir = path.join(runDir, "media");
+  const outputDir = args.outputRoot;
+  const mediaDir = path.join(outputDir, "media");
+  const stagingMediaDir = path.join(outputDir, ".media-tmp");
+  const jsonPath = path.join(outputDir, "posts.json");
 
-  await fs.mkdir(mediaDir, { recursive: true });
-  const previousPosts = await readPreviousPosts(args.outputRoot);
+  await fs.mkdir(outputDir, { recursive: true });
+  await fs.rm(stagingMediaDir, { recursive: true, force: true });
+  await fs.mkdir(stagingMediaDir, { recursive: true });
+  const previousPosts = await readPreviousPosts(outputDir);
 
   const session = new StringSession(stringSession);
   const client = new TelegramClient(session, apiId, apiHash, {
@@ -348,7 +327,7 @@ async function main() {
     if (message.fwdFrom) continue;
     if (!message.post) continue;
 
-    const mediaFiles = await downloadMessageMedia(client, message, mediaDir);
+    const mediaFiles = await downloadMessageMedia(client, message, stagingMediaDir);
     const text = message.message ?? "";
     const reactions = parseReactions(message.reactions);
 
@@ -391,13 +370,13 @@ async function main() {
     posts,
   };
 
-  const jsonPath = path.join(runDir, "posts.json");
-  await fs.writeFile(jsonPath, JSON.stringify(exportPayload, null, 2), "utf8");
   const unchanged = JSON.stringify(previousPosts ?? []) === JSON.stringify(posts);
   if (unchanged) {
-    await fs.rm(runDir, { recursive: true, force: true });
+    await fs.rm(stagingMediaDir, { recursive: true, force: true });
   } else {
-    await updateLatestRun(args.outputRoot, runName);
+    await fs.rm(mediaDir, { recursive: true, force: true });
+    await fs.rename(stagingMediaDir, mediaDir);
+    await fs.writeFile(jsonPath, JSON.stringify(exportPayload, null, 2), "utf8");
   }
 
   await client.disconnect();

@@ -225,18 +225,7 @@ function markdownFromFrontmatter(frontmatter, body) {
 }
 
 async function main() {
-  const entries = await fs.readdir(EXPORTS_ROOT, { withFileTypes: true });
-  const exportFolders = entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b));
-
-  if (exportFolders.length === 0) {
-    throw new Error(`No export folders found in ${EXPORTS_ROOT}`);
-  }
-
-  const sourceFolder = exportFolders[0];
-  const sourceDir = path.join(EXPORTS_ROOT, sourceFolder);
+  const sourceDir = EXPORTS_ROOT;
   const postsJsonPath = path.join(sourceDir, "posts.json");
 
   let payload;
@@ -281,7 +270,7 @@ async function main() {
     written += 1;
   }
 
-  console.log(`Source export folder: ${sourceFolder}`);
+  console.log(`Source export folder: ${sourceDir}`);
   console.log(`Markdown output: ${outputDir}`);
   console.log(`Markdown files written: ${written}`);
 }
